@@ -1,0 +1,602 @@
+{
+  "name": "Checkpoint 4 - Integraciones Avanzadas",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {},
+        "options": {}
+      },
+      "id": "9838de65-f2b7-4219-946f-22dff6514a25",
+      "name": "Gmail Trigger - Soporte",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -640,
+        96
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "H30LXLbvtvHnIoZM",
+          "name": "Gmail account"
+        }
+      },
+      "notes": "Trigger principal: monitorea la casilla de soporte cada minuto. Scope minimo: gmail.readonly."
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $json;\nconst asunto = (msg.subject || msg.Subject || '').toLowerCase();\nconst remitente = msg.from?.value?.[0]?.address || msg.from || '';\n\n// Deteccion de auto-replies y bucles infinitos (paso 4-5 de la consigna)\nconst patronesAutoReply = [\n  'auto-reply', 'auto reply', 'autoreply',\n  'out of office', 'fuera de la oficina',\n  'undeliverable', 'no entregado',\n  'delivery failure', 'mail delivery',\n  'automatic reply', 'respuesta automatica',\n  'do not reply', 'no-reply', 'noreply',\n  'mailer-daemon', 'postmaster'\n];\nconst esAutoReply = patronesAutoReply.some(p => asunto.includes(p))\n  || remitente.toLowerCase().includes('noreply')\n  || remitente.toLowerCase().includes('no-reply')\n  || remitente.toLowerCase().includes('mailer-daemon');\n\n// Extraer email del remitente limpio\nconst emailMatch = remitente.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}/i);\nconst emailLimpio = emailMatch ? emailMatch[0].toLowerCase() : remitente.toLowerCase();\n\nreturn [{\n  json: {\n    asunto: msg.subject || '',\n    cuerpo: msg.text || msg.snippet || '',\n    remitente: emailLimpio,\n    remitente_raw: remitente,\n    es_auto_reply: esAutoReply,\n    message_id: msg.id || '',\n  }\n}];"
+      },
+      "id": "a9c7961f-136a-48b3-8ff4-24a8a79dc660",
+      "name": "Extraer y normalizar correo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -432,
+        96
+      ],
+      "notes": "Normaliza campos del correo y detecta auto-replies por patron de asunto y remitente."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ar1",
+              "leftValue": "={{ $json.es_auto_reply }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6ebfa50e-191e-4052-9a7e-fe6ccb7177ff",
+      "name": "IF: es auto-reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -208,
+        96
+      ],
+      "notes": "PASO 4-5: filtro anti-bucle infinito. Detecta Auto-reply, Out of office, Undeliverable, no-reply@. True = ignorar. False = procesar."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ig1",
+              "name": "accion",
+              "type": "string",
+              "value": "ignorado"
+            },
+            {
+              "id": "ig2",
+              "name": "motivo",
+              "type": "string",
+              "value": "Auto-reply detectado - bucle infinito neutralizado"
+            },
+            {
+              "id": "ig3",
+              "name": "remitente",
+              "type": "string",
+              "value": "={{ $json.remitente }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "61adfc1f-88c8-4890-8860-3f24abed8389",
+      "name": "Ignorar (auto-reply)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        16,
+        0
+      ],
+      "notes": "Rama de descarte: el flujo termina aqui para auto-replies. No se genera respuesta ni se escribe en CRM."
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1be7m41kz-Qg5Uqip-Mqu807jOR1XX1xhlzmdxANr6F0/edit?usp=sharing",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1be7m41kz-Qg5Uqip-Mqu807jOR1XX1xhlzmdxANr6F0/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "c26fffd4-d0d5-4e69-b266-83740a34910c",
+      "name": "Leer CRM (Google Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        16,
+        192
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "NTi2IDhY1VThQqm3",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "PASO 6: lectura del CRM para el lookup anti-duplicados. Scope minimo: spreadsheets.readonly."
+    },
+    {
+      "parameters": {
+        "jsCode": "const email = $('Extraer y normalizar correo').item.json.remitente;\nconst filas = $input.all();\n\nconst existente = filas.find(f =>\n  (f.json.email || '').toLowerCase().trim() === email.toLowerCase().trim()\n);\n\nreturn [{\n  json: {\n    asunto: $('Extraer y normalizar correo').item.json.asunto,\n    cuerpo: $('Extraer y normalizar correo').item.json.cuerpo,\n    remitente: email,\n    message_id: $('Extraer y normalizar correo').item.json.message_id,\n    contacto_existe: existente !== undefined,\n    datos_crm: existente ? existente.json : null,\n    nombre_cliente: existente ? (existente.json.nombre || 'Cliente registrado') : 'Nuevo contacto',\n  }\n}];"
+      },
+      "id": "a9e3c49a-8f13-42ba-bc39-511c304a79e2",
+      "name": "Lookup CRM (anti-duplicados)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        192
+      ],
+      "notes": "PASO 6: busca el email en el CRM. Devuelve contacto_existe:true/false para evitar Error 409 (duplicados)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ce1",
+              "leftValue": "={{ $json.contacto_existe }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ae9be083-9212-49c1-82d9-77867d865586",
+      "name": "IF: contacto nuevo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        192
+      ],
+      "notes": "True = nuevo contacto, crear en CRM. False = ya existe, solo procesar el correo."
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    nombre: 'Nuevo contacto',\n    email: $('Lookup CRM (anti-duplicados)').item.json.remitente,\n    empresa: '',\n    origen: 'soporte-email',\n    fecha: $now.setZone('America/Argentina/Buenos_Aires').toFormat('yyyy-MM-dd HH:mm:ss')\n  }\n}];"
+      },
+      "id": "1bd63b02-74ad-4d61-9820-e80d4676fdde",
+      "name": "Preparar datos nuevo contacto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1be7m41kz-Qg5Uqip-Mqu807jOR1XX1xhlzmdxANr6F0/edit?usp=sharing"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "nombre": "={{ $json.nombre }}",
+            "email": "={{ $json.email }}",
+            "empresa": "={{ $json.empresa }}",
+            "origen": "={{ $json.origen }}",
+            "fecha": "={{ $json.fecha }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "empresa",
+              "displayName": "empresa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "origen",
+              "displayName": "origen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "fecha",
+              "displayName": "fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "a36bef89-18b2-40fe-adb5-ee96f219f686",
+      "name": "Crear contacto en CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        912,
+        128
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "NTi2IDhY1VThQqm3",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "PASO 6: solo se ejecuta si contacto_existe=false. Previene duplicados (Error 409 equivalente)."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Redactá una respuesta profesional al siguiente correo de soporte:\n\nDe: {{ $('Lookup CRM (anti-duplicados)').item.json.remitente }}\nAsunto: {{ $('Lookup CRM (anti-duplicados)').item.json.asunto }}\nMensaje: {{ $('Lookup CRM (anti-duplicados)').item.json.cuerpo }}\n\nDatos del cliente en CRM: {{ $('Lookup CRM (anti-duplicados)').item.json.contacto_existe ? 'Cliente registrado - ' + $('Lookup CRM (anti-duplicados)').item.json.nombre_cliente : 'Nuevo contacto, no hay historial previo' }}",
+        "options": {
+          "systemMessage": "Sos el asistente de soporte al cliente de una tienda e-commerce.\n\nTu tarea es redactar una respuesta profesional y cordial al correo del cliente.\n\nREGLAS:\n1. Respondé en el mismo idioma que el cliente usó.\n2. Sé conciso: no más de 3 párrafos.\n3. No inventes información que no tenés.\n4. Si el cliente es recurrente (datos_crm disponibles), mencioná su nombre.\n5. Cerrá siempre con una despedida profesional y el nombre del equipo de soporte.\n6. NO incluyas asunto ni encabezados de correo en tu respuesta, solo el cuerpo.",
+          "maxIterations": 5
+        }
+      },
+      "id": "8715b8a7-5fa2-4270-a75b-d1929d3f40a0",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1248,
+        560
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "notes": "Redacta la respuesta al correo del cliente usando el contexto del CRM."
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
+      },
+      "id": "5e7a6335-362e-4393-9d71-b96980235965",
+      "name": "Groq Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1248,
+        768
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "MsKeejVL6oW0HE7X",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "=Re: {{ $('Lookup CRM (anti-duplicados)').item.json.asunto }}",
+        "message": "={{ $('AI Agent').item.json.output }}",
+        "options": {
+          "sendTo": "={{ $('Lookup CRM (anti-duplicados)').item.json.remitente }}"
+        }
+      },
+      "id": "e333f8f4-c8ef-48cf-86d5-2b91ef22d4c5",
+      "name": "Gmail - Crear Borrador (Human-in-the-loop)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        560
+      ],
+      "webhookId": "dcf49744-370d-41db-a06b-70ba775a2438",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "H30LXLbvtvHnIoZM",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "PASO 7: NO envia el correo directamente. Crea un borrador en Gmail para revision humana antes de la emision final. Barrera Human-in-the-loop obligatoria."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Limpieza de payload antes de Slack - evita saturar el canal con objetos pesados\nconst respuesta = $('AI Agent').item.json.output || '';\nconst remitente = $('Lookup CRM (anti-duplicados)').item.json.remitente;\nconst asunto = $('Lookup CRM (anti-duplicados)').item.json.asunto;\nconst existe = $('Lookup CRM (anti-duplicados)').item.json.contacto_existe;\nconst nombre = $('Lookup CRM (anti-duplicados)').item.json.nombre_cliente;\n\n// Solo campos minimos necesarios - sin binarios, sin HTML pesado, sin transcripciones\nreturn [{\n  json: {\n    texto_slack: `*Nuevo correo de soporte recibido*\\n*De:* ${remitente}\\n*Asunto:* ${asunto}\\n*Cliente en CRM:* ${existe ? 'Si - ' + nombre : 'No (nuevo contacto)'}\\n*Borrador generado:* Si - revisar bandeja de borradores de Gmail antes de enviar.`,\n    remitente,\n    asunto,\n    contacto_existe: existe,\n  }\n}];"
+      },
+      "id": "ae7d1a8f-9e4c-4ea4-aee3-0f12ad74401c",
+      "name": "Limpiar payload para Slack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        560
+      ],
+      "notes": "PASO 8: filtra el payload eliminando objetos binarios, HTML pesado y datos innecesarios. Solo pasa los campos minimos al canal de Slack."
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "soporte-tecnico",
+          "mode": "name"
+        },
+        "text": "={{ $json.texto_slack }}",
+        "otherOptions": {}
+      },
+      "id": "d087e6c7-ba1d-4652-85e5-5de25ef1c11e",
+      "name": "Slack - Notificar equipo",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2016,
+        560
+      ],
+      "webhookId": "dd3ee431-24a1-41aa-8f0c-0f5008aa77ed",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "l8BIgHBX1TF6uLG5",
+          "name": "Slack account"
+        }
+      },
+      "notes": "Canal del equipo de operaciones. Recibe payload limpio (sin binarios ni objetos pesados) gracias al nodo Set anterior."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger - Soporte": {
+      "main": [
+        [
+          {
+            "node": "Extraer y normalizar correo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer y normalizar correo": {
+      "main": [
+        [
+          {
+            "node": "IF: es auto-reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: es auto-reply?": {
+      "main": [
+        [
+          {
+            "node": "Ignorar (auto-reply)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Leer CRM (Google Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer CRM (Google Sheets)": {
+      "main": [
+        [
+          {
+            "node": "Lookup CRM (anti-duplicados)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lookup CRM (anti-duplicados)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup CRM (anti-duplicados)": {
+      "main": [
+        [
+          {
+            "node": "IF: contacto nuevo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: contacto nuevo?": {
+      "main": [
+        [
+          {
+            "node": "Preparar datos nuevo contacto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar datos nuevo contacto": {
+      "main": [
+        [
+          {
+            "node": "Crear contacto en CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear contacto en CRM": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Gmail - Crear Borrador (Human-in-the-loop)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail - Crear Borrador (Human-in-the-loop)": {
+      "main": [
+        [
+          {
+            "node": "Limpiar payload para Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Limpiar payload para Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limpiar payload para Slack": {
+      "main": [
+        [
+          {
+            "node": "Slack - Notificar equipo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "8d0322bd-bbc9-4702-acef-133e17891658",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3bbcb99c3e5e4fa85c770fcfca2cdb63908b870d5bc24865b01106d9272f0a1f"
+  },
+  "nodeGroups": [],
+  "id": "GXgPWrml5Cn9Rggs",
+  "tags": []
+}
